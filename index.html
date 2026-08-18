@@ -302,6 +302,7 @@ function openModal(idx){
       <div class="grid">
         <div class="field"><div class="k">Cédula</div><div class="v">${d.cedula||'—'}</div></div>
         <div class="field"><div class="k">Teléfono</div><div class="v">${d.telefono||'—'}</div></div>
+        <div class="field"><div class="k">Correo</div><div class="v">${d.correo||'—'}</div></div>
         <div class="field"><div class="k">Coordenadas</div><div class="v">${d.latitud?.toFixed?.(5)||'—'}, ${d.longitud?.toFixed?.(5)||'—'}</div></div>
         <div class="field"><div class="k">Encuestador</div><div class="v">${d.encuestador||'—'}</div></div>
       </div>
@@ -325,6 +326,18 @@ document.getElementById('overlay').addEventListener('click',e=>{ if(e.target.id=
 
 
 
+
+// ====== SUBIR FOTOS AL BUCKET DE SUPABASE ======
+const BUCKET_FOTOS = 'afectaciones-fotos';
+async function subirFoto(file, nombreBase){
+  const ext = (file.name.split('.').pop()||'jpg').toLowerCase();
+  const path = `${nombreBase}_${Date.now()}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET_FOTOS).upload(path, file, {upsert:true});
+  if(error){ console.error('Error subiendo foto:', error.message); return null; }
+  const { data } = sb.storage.from(BUCKET_FOTOS).getPublicUrl(path);
+  return data.publicUrl;
+}
+
 // ====== AGREGAR NUEVO REGISTRO (protegido por PIN) ======
 function agregarRegistro(){
   const pin = prompt("Ingrese el PIN para agregar un registro:");
@@ -341,6 +354,7 @@ function agregarRegistro(){
       <div class="grid">
         <div class="edit-field"><label>Cédula</label><input id="n_cedula"/></div>
         <div class="edit-field"><label>Teléfono</label><input id="n_telefono"/></div>
+        <div class="edit-field"><label>Correo electrónico</label><input id="n_correo" type="email" placeholder="correo@ejemplo.com"/></div>
         <div class="edit-field"><label>Municipio</label><input id="n_municipio" value="Versalles"/></div>
         <div class="edit-field"><label>Vereda / Corregimiento</label><input id="n_vereda"/></div>
       </div>
@@ -358,6 +372,11 @@ function agregarRegistro(){
       <div class="edit-field"><label>Descripción de daños</label><textarea id="n_danos_desc"></textarea></div>
       <div class="edit-field"><label>Encuestador</label><input id="n_encuestador"/></div>
       <div class="edit-field"><label>Observaciones</label><textarea id="n_obs"></textarea></div>
+      <div class="edit-field"><label>Fotografías (hasta 4)</label>
+        <input id="n_fotos" type="file" accept="image/*" multiple/>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">Puede seleccionar hasta 4 imágenes. Opcional.</div>
+      </div>
+      <div id="n_progreso" style="font-size:12.5px;color:var(--blue);margin-top:6px"></div>
     </div>
     <div class="m-foot">
       <button class="btn btn-save" onclick="guardarNuevo()">✓ Guardar registro</button>
@@ -369,10 +388,23 @@ function agregarRegistro(){
 async function guardarNuevo(){
   const val = id => document.getElementById(id).value.trim();
   if(!val('n_propietario')){ alert("El nombre del propietario es obligatorio."); return; }
+
+  // Subir fotos (si hay)
+  const prog = document.getElementById('n_progreso');
+  const files = Array.from(document.getElementById('n_fotos').files).slice(0,4);
+  const urls = [null,null,null,null];
+  const base = (val('n_propietario')||'predio').replace(/[^a-zA-Z0-9]/g,'_').toLowerCase();
+  for(let i=0;i<files.length;i++){
+    prog.textContent = `Subiendo foto ${i+1} de ${files.length}...`;
+    urls[i] = await subirFoto(files[i], `${base}_${i+1}`);
+  }
+  prog.textContent = files.length ? 'Fotos subidas. Guardando registro...' : 'Guardando registro...';
+
   const nuevo = {
     propietario: val('n_propietario'),
     cedula: val('n_cedula') || null,
     telefono: val('n_telefono') || null,
+    correo: val('n_correo') || null,
     municipio: val('n_municipio') || null,
     vereda: val('n_vereda') || null,
     estado: val('n_estado'),
@@ -382,11 +414,11 @@ async function guardarNuevo(){
     danos_desc: val('n_danos_desc') || null,
     encuestador: val('n_encuestador') || null,
     observaciones: val('n_obs') || null,
-    uuid_kobo: 'manual_' + Date.now(),   // marca que fue ingreso manual
+    foto_1_url: urls[0], foto_2_url: urls[1], foto_3_url: urls[2], foto_4_url: urls[3],
+    uuid_kobo: 'manual_' + Date.now(),
   };
-  const { data, error } = await sb.from('afectaciones').insert(nuevo).select();
-  if(error){ alert("Error al guardar: "+error.message); return; }
-  // recargar datos desde Supabase para traer el id y la fecha reales
+  const { error } = await sb.from('afectaciones').insert(nuevo).select();
+  if(error){ prog.textContent=''; alert("Error al guardar: "+error.message); return; }
   await load();
   closeModal();
   alert("Registro agregado correctamente.");
@@ -412,6 +444,7 @@ function editarFicha(idx){
       <div class="grid">
         <div class="edit-field"><label>Cédula</label><input id="e_cedula" value="${d.cedula||''}"/></div>
         <div class="edit-field"><label>Teléfono</label><input id="e_telefono" value="${d.telefono||''}"/></div>
+        <div class="edit-field"><label>Correo electrónico</label><input id="e_correo" value="${d.correo||''}"/></div>
         <div class="edit-field"><label>Municipio</label><input id="e_municipio" value="${d.municipio||''}"/></div>
         <div class="edit-field"><label>Vereda</label><input id="e_vereda" value="${d.vereda||''}"/></div>
       </div>
@@ -442,6 +475,7 @@ async function guardarEdicion(idx){
     propietario: val('e_propietario'),
     cedula: val('e_cedula'),
     telefono: val('e_telefono'),
+    correo: val('e_correo'),
     municipio: val('e_municipio'),
     vereda: val('e_vereda'),
     estado: val('e_estado'),
@@ -555,6 +589,7 @@ function descargarExcel(){
     'Propietario': d.propietario||'',
     'Cédula': d.cedula||'',
     'Teléfono': d.telefono||'',
+    'Correo': d.correo||'',
     'Municipio': d.municipio||'',
     'Vereda': d.vereda||'',
     'Estado': ESTLBL[d.estado]||d.estado||'',
