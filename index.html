@@ -127,6 +127,7 @@ tbody tr:last-child td{border-bottom:none}
     </select>
     <button class="dl-btn" onclick="descargarExcel()">⬇ Excel</button>
     <button class="dl-btn" onclick="descargarKML()">⬇ KML</button>
+    <button class="dl-btn" style="background:var(--green);color:#fff;border-color:var(--green)" onclick="agregarRegistro()">+ Agregar registro</button>
   </div>
   <div class="tabs">
     <button class="tab active" id="tab-mapa" onclick="switchTab('mapa')">🗺️ Mapa</button>
@@ -322,6 +323,74 @@ function openModal(idx){
 function closeModal(){ document.getElementById('overlay').classList.remove('on'); }
 document.getElementById('overlay').addEventListener('click',e=>{ if(e.target.id==='overlay') closeModal(); });
 
+
+
+// ====== AGREGAR NUEVO REGISTRO (protegido por PIN) ======
+function agregarRegistro(){
+  const pin = prompt("Ingrese el PIN para agregar un registro:");
+  if(pin===null) return;
+  if(pin!==PIN_EDICION){ alert("PIN incorrecto."); return; }
+  document.getElementById('modal').innerHTML = `
+    <div class="m-head">
+      <div><h2>Nuevo registro</h2>
+        <div class="meta">Ingrese los datos del predio afectado</div></div>
+      <button class="close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="m-body">
+      <div class="edit-field"><label>Propietario / jefe de hogar</label><input id="n_propietario" placeholder="Nombre completo"/></div>
+      <div class="grid">
+        <div class="edit-field"><label>Cédula</label><input id="n_cedula"/></div>
+        <div class="edit-field"><label>Teléfono</label><input id="n_telefono"/></div>
+        <div class="edit-field"><label>Municipio</label><input id="n_municipio" value="Versalles"/></div>
+        <div class="edit-field"><label>Vereda / Corregimiento</label><input id="n_vereda"/></div>
+      </div>
+      <div class="edit-field"><label>Estado (semáforo)</label>
+        <select id="n_estado">
+          <option value="habitable">🟢 Habitable</option>
+          <option value="uso_restringido">🟡 Uso restringido</option>
+          <option value="no_habitable">🔴 No habitable</option>
+        </select></div>
+      <div class="grid">
+        <div class="edit-field"><label>Latitud</label><input id="n_lat" placeholder="4.6480"/></div>
+        <div class="edit-field"><label>Longitud</label><input id="n_lon" placeholder="-76.1400"/></div>
+      </div>
+      <div class="edit-field"><label>Tipo de daños</label><input id="n_danos_tipo"/></div>
+      <div class="edit-field"><label>Descripción de daños</label><textarea id="n_danos_desc"></textarea></div>
+      <div class="edit-field"><label>Encuestador</label><input id="n_encuestador"/></div>
+      <div class="edit-field"><label>Observaciones</label><textarea id="n_obs"></textarea></div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-save" onclick="guardarNuevo()">✓ Guardar registro</button>
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+    </div>`;
+  document.getElementById('overlay').classList.add('on');
+}
+
+async function guardarNuevo(){
+  const val = id => document.getElementById(id).value.trim();
+  if(!val('n_propietario')){ alert("El nombre del propietario es obligatorio."); return; }
+  const nuevo = {
+    propietario: val('n_propietario'),
+    cedula: val('n_cedula') || null,
+    telefono: val('n_telefono') || null,
+    municipio: val('n_municipio') || null,
+    vereda: val('n_vereda') || null,
+    estado: val('n_estado'),
+    latitud: val('n_lat') ? parseFloat(val('n_lat')) : null,
+    longitud: val('n_lon') ? parseFloat(val('n_lon')) : null,
+    danos_tipo: val('n_danos_tipo') || null,
+    danos_desc: val('n_danos_desc') || null,
+    encuestador: val('n_encuestador') || null,
+    observaciones: val('n_obs') || null,
+    uuid_kobo: 'manual_' + Date.now(),   // marca que fue ingreso manual
+  };
+  const { data, error } = await sb.from('afectaciones').insert(nuevo).select();
+  if(error){ alert("Error al guardar: "+error.message); return; }
+  // recargar datos desde Supabase para traer el id y la fecha reales
+  await load();
+  closeModal();
+  alert("Registro agregado correctamente.");
+}
 
 // ====== EDICIÓN DE FICHA (protegida por PIN) ======
 const PIN_EDICION = "1234";  // <-- CAMBIA este PIN por el que quieras
